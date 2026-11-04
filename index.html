@@ -75,6 +75,12 @@
   .wrapup { margin-top: 16px; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--ok);
             background: var(--accent-soft); }
   .wrapup b { color: var(--ok); }
+  .loading { margin-top: 16px; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--line); }
+  .loading.ready { border-color: var(--ok); background: var(--accent-soft); }
+  .loading.ready b { color: var(--ok); }
+  .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin-top: 10px; }
+  .bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .6s ease; }
+  .loading.ready .bar span { background: var(--ok); }
   #results { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 16px; }
   .score-big { font-size: 2.2rem; font-weight: 700; line-height: 1.1; }
   .sev { display: inline-block; font-size: .75rem; font-weight: 700; padding: 1px 8px; border-radius: 10px;
@@ -189,6 +195,10 @@
       <button class="btn secondary" id="show-ref" aria-pressed="false">Assessment model</button>
       <button class="btn secondary" id="show-brief" aria-pressed="false">Referral</button>
       <button class="btn" id="end" style="margin-left:auto">End session</button>
+    </div>
+    <div class="loading hidden" id="loading" role="status" aria-live="polite">
+      <div id="loading-text"></div>
+      <div class="bar"><span id="loading-bar"></span></div>
     </div>
     <div class="wrapup hidden" id="wrapup" role="status"></div>
     <div class="live-body" id="live-body">
@@ -496,8 +506,34 @@ function layout() {
   $("live-body").classList.toggle("two", chat && !!sidePane);
 }
 
+// ---- start-up progress: shown until the client agent is listening ----
+let clientReady = false, loadingSlow = null;
+function progress(pct, html) {
+  $("loading").classList.remove("hidden", "ready");
+  $("loading-text").innerHTML = html;
+  $("loading-bar").style.width = pct + "%";
+}
+function markReady() {
+  if (clientReady || !room) return;
+  clientReady = true; clearTimeout(loadingSlow);
+  $("loading").classList.add("ready");
+  $("loading-text").innerHTML = "<b>Ready. You can start talking now.</b> If you say nothing, the client will speak first in a few seconds.";
+  $("loading-bar").style.width = "100%";
+  setState("Listening", "ok");
+  startedAt = Date.now(); timerId = setInterval(tick, 1000); tick();
+  setTimeout(() => $("loading").classList.add("hidden"), 8000);
+}
+// The agent publishes its state as a participant attribute; "listening" means its session has started.
+function checkAgent(p) {
+  const s = p?.attributes?.["lk.agent.state"];
+  if (s === "listening" || s === "speaking" || s === "thinking") markReady();
+  else if (p && !clientReady) progress(75, "Step 3 of 3: the client has joined and is getting ready...");
+}
+
 async function start() {
   $("start").disabled = true;
+  clientReady = false; $("timer").textContent = "0:00";
+  progress(10, "Step 1 of 3: setting up the session...");
   try {
     const r = await api("/api/token", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ case_id: chosen.case_id, student: $("student").value,
@@ -508,9 +544,10 @@ async function start() {
     room.on(LK.RoomEvent.TrackSubscribed, (track) => {
       if (track.kind === "audio") { const el = track.attach(); el.dataset.lk = "1"; document.body.appendChild(el); }
     });
-    room.on(LK.RoomEvent.ParticipantConnected, () => setState("Client is in the room. Begin when ready.", "ok"));
+    room.on(LK.RoomEvent.ParticipantConnected, (p) => checkAgent(p));
+    room.on(LK.RoomEvent.ParticipantAttributesChanged, (_changed, p) => { if (p !== room?.localParticipant) checkAgent(p); });
     room.on(LK.RoomEvent.ActiveSpeakersChanged, (sp) => {
-      if (!room) return;
+      if (!room || !clientReady) return;
       const me = room.localParticipant.identity;
       setState(sp.some(p => p.identity !== me) ? "Client is speaking"
              : sp.some(p => p.identity === me) ? "You are speaking" : "Listening", "ok");
@@ -532,11 +569,16 @@ async function start() {
     $("brief").classList.add("hidden"); $("live").classList.remove("hidden"); $("done").classList.add("hidden");
     $("mute").disabled = false; $("end").disabled = false;
 
+    progress(30, "Step 1 of 3: connecting...");
     await room.connect(j.url, j.token);
     await room.startAudio();
     await room.localParticipant.setMicrophoneEnabled(true);
+    progress(50, "Step 2 of 3: waiting for the client to join. This can take up to a minute. Please wait before talking.");
     setState("Waiting for the client to join...", "");
-    startedAt = Date.now(); timerId = setInterval(tick, 1000); tick();
+    room.remoteParticipants.forEach(checkAgent);
+    loadingSlow = setTimeout(() => {
+      if (!clientReady && room) progress(60, "The client is taking longer than usual to join. Keep waiting, or end the session and try again.");
+    }, 60000);
   } catch (e) {
     alert("Could not start the session: " + e.message);
     finish();
@@ -552,6 +594,7 @@ async function endSession(reason) {
 
 function finish(reason) {
   clearInterval(timerId); timerId = null;
+  clearTimeout(loadingSlow); $("loading").classList.add("hidden");
   document.querySelectorAll("audio[data-lk]").forEach(a => a.remove());
   if (!$("live").classList.contains("hidden")) {
     setState("Session ended", "");
