@@ -504,6 +504,7 @@ function resultsHtml(r) {
   const found = s.found.length
     ? s.found.map(x => `<li>${sev(x)}${esc(x.fact)}</li>`).join("") : "<li>Nothing yet.</li>";
   return `<h2>Your score</h2>
+    ${r.ended_by === "safety_exit" ? `<p><b>You left for safety. That never counts against you.</b> This only shows what you had found so far.</p>` : ""}
     <div class="row"><span class="score-big">${s.percent}%</span>
       <span class="meta">${s.points} of ${s.total} points · critical items found: ${s.critical_found} of ${s.critical_total}<br>
       Critical items are worth 3 points, important 2, context 1.</span></div>
