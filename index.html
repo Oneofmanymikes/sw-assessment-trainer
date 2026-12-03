@@ -184,6 +184,16 @@
     <div id="gender-wrap" class="hidden"><h3>Client</h3>
       <select id="gender" aria-label="Client gender"></select>
       <span class="meta">Random unless you choose.</span></div>
+    <div id="style-wrap" class="hidden"><h3>Voice</h3>
+      <div class="grid" id="styles">
+        <button class="pick" data-style="lower" aria-pressed="true"><b>Lower intensity</b>
+          <span class="meta">The client sounds angry but does not really yell.</span></button>
+        <button class="pick" data-style="full" aria-pressed="false"><b>Realistic yelling</b>
+          <span class="meta">The client may scream at you. This can be upsetting.</span></button>
+      </div>
+      <p class="notes hidden" id="style-warn"><b>Loud, realistic shouting.</b> Turn your volume down first.
+        Only choose this if you feel ready. You can press "End for safety" at any time, or go back and
+        choose Lower intensity.</p></div>
 
     <h3>Difficulty</h3>
     <div class="grid" id="modes">
@@ -411,8 +421,17 @@ async function choose(c, btn) {
   reference = await api(`/api/reference/${encodeURIComponent(c.reference_id)}`).then(r => r.ok ? r.json() : null);
   $("setup").classList.add("hidden");
   $("brief").classList.remove("hidden");
+  $("style-wrap").classList.toggle("hidden", !c.full_voice);
+  setStyle("lower");   // always opt in again for each case
   setMode(mode);
   window.scrollTo(0, 0);
+}
+
+let voiceStyle = "lower";
+function setStyle(s) {
+  voiceStyle = s;
+  document.querySelectorAll("#styles .pick").forEach(x => x.setAttribute("aria-pressed", x.dataset.style === s));
+  $("style-warn").classList.toggle("hidden", s !== "full");
 }
 
 function setMode(m) {
@@ -632,6 +651,7 @@ async function start() {
     const r = await api("/api/token", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ case_id: chosen.case_id, student: $("student").value,
                              email: $("email").value.trim(), mode,
+                             voice_style: chosen.full_voice ? voiceStyle : "",
                              gender: Object.keys(chosen.variants || {}).length ? $("gender").value : "" }) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || r.statusText);
@@ -707,6 +727,7 @@ function finish(reason) {
 }
 
 document.querySelectorAll("#modes .pick").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+document.querySelectorAll("#styles .pick").forEach(b => b.onclick = () => setStyle(b.dataset.style));
 $("start").onclick = start;
 $("back").onclick = () => { $("brief").classList.add("hidden"); $("setup").classList.remove("hidden"); };
 $("end").onclick = () => endSession("");
