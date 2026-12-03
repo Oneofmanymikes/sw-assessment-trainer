@@ -285,7 +285,8 @@ function showLogin(msg) {
 }
 const $ = (id) => document.getElementById(id);
 const TYPES = { intake_biopsychosocial: "Intake / biopsychosocial", suicide_risk: "Suicide risk",
-                ipv_safety: "IPV / safety", mh_substance: "Mental health / substance use", deescalation: "De-escalation and safety" };
+                ipv_safety: "IPV / safety", mh_substance: "Mental health / substance use", deescalation: "De-escalation and safety",
+                boundaries: "Professional boundaries", attraction: "Feelings toward the worker" };
 let MODES = {}, chosen = null, mode = "medium", reference = null;
 let room = null, timerId = null, startedAt = 0, muted = false, sidePane = null;
 const segments = new Map();   // transcription segment id -> bubble element
@@ -293,7 +294,7 @@ const segments = new Map();   // transcription segment id -> bubble element
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 // Same idea as the agent's TTS filter: drop *asides* longer than two words, and (asides)/[asides].
 function clean(t) {
-  return t.replace(/\*([^*]*)\*/g, (m, inner) => inner.trim().split(/\s+/).length <= 2 ? inner : "")
+  return t.replace(/\*([^*]*)\*/g, (m, inner) => inner.trim().split(/\s+/).length <= 2 && !/\b(laugh|sigh|breath|pause|smile|sob|cr(y|ies)|sniff|shrug|nod|beat|silence|exhale|inhale|chuckle)/i.test(inner) ? inner : "")
           .replace(/\([^)]*\)|\[[^\]]*\]/g, "").replace(/\[[^\]]*$/, "").replace(/[ \t]{2,}/g, " ").trim();
 }
 
@@ -377,11 +378,10 @@ function caseDetailsHtml(d) {
     <h3>How they react to the student's skills</h3>${list(d.responds_to)}
     <h3>Always true</h3>${list(d.red_lines)}
     <h3>Strengths and supports</h3>${list(d.strengths)}
-    ${d.group === "challenge" ? `<h3>Tension levels</h3>${list(Object.entries(d.levels).map(([n, t]) => n + ": " + t))}
+    ${d.group === "challenge" ? `<h3>Levels</h3>${list(Object.entries(d.levels).map(([n, t]) => n + ": " + t))}
       <h3>What calms the client</h3>${list(d.calms_with)}<h3>What makes it worse</h3>${list(d.escalates_with)}
-      <h3>Hidden outcome, rolled each session</h3>${list(["50%: good de-escalation works.",
-        "25%: it works for a while, then the anger comes back.", "25%: nothing works and the student needs to leave."])}
-      <p>If the client keeps threatening, the session stops with one of these:</p>${list(d.incidents)}
+      <h3>Hidden outcome, rolled each session</h3>${list(d.outcome_summary)}
+      <p>If it goes too far, the session stops with one of these:</p>${list(d.incidents)}
       <h3>What the report looks for</h3>${list(d.rubric.map(r => r.label + " (" + r.severity + "): " + r.look_for))}` : ""}
     <p class="meta">Status: ${esc(d.status)}. ${esc((d.review || {}).authored_by || "")}</p>`;
 }
@@ -546,8 +546,7 @@ function reportHtml(r) {
     ${r.try_next.length ? `<h3>Try next time</h3>${bullets(r.try_next)}` : ""}
     ${r.judged ? "" : `<p class="meta">The skills were not reviewed this time.</p>`}
     <h3>Warning signs in this case</h3>${bullets(r.warning_signs)}
-    <h3>In real life, what comes next</h3>${bullets(["Get to a safe place and get help. Call 911 if there is immediate danger.",
-      "Tell your supervisor right away.", "Write down what happened, in plain facts.", "Get support for yourself."])}`;
+    <h3>In real life, what comes next</h3>${bullets(r.afterwards)}`;
 }
 
 function pollResult() {
@@ -578,8 +577,7 @@ function showReflect() {
 async function onIncident(reader) {
   let info = {};
   try { info = JSON.parse(await reader.readAll()); } catch (e) {}
-  $("incident").innerHTML = `<b>The session has stopped.</b> ${esc(info.incident || "The client becomes violent.")}
-    No one is hurt. In real life, leave and get help right away.`;
+  $("incident").innerHTML = `<b>The session has stopped.</b> ${esc(info.incident || "")} ${esc(info.note || "")}`;
   $("incident").classList.remove("hidden");
   showReflect();
 }
